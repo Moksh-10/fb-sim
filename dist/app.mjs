@@ -1,3 +1,4 @@
+import { createAnalysis } from './analysis-ui.mjs';
 import { formations, styles, makeFormation, buildReplay, stateAt } from './tactics.mjs';
 
 const $ = id => document.getElementById(id);
@@ -11,6 +12,14 @@ let type, key, preset, replay, pressure, width, position, edits, playing = false
 let animation, previousTime, lastPhase = -1, drag, selected, fieldSize;
 let placing = false;
 const pieces = new Map();
+const analysis = createAnalysis({
+  frameAt: at => stateAt(replay,at),
+  seek,draw,stop,
+  showBoard: () => {
+    $('board').focus({preventScroll:true});
+    $('board').scrollIntoView({block:'start'});
+  }
+});
 
 function makeButton(label,handler) {
   const button = document.createElement('button');
@@ -47,6 +56,7 @@ function selectPreset(category,id) {
 
 function load(category,id,settings = {},recordNavigation = false) {
   stop();
+  analysis.cancelProbe();
   type = category;
   key = id;
   preset = type === 'styles' ? styles[key] : makeFormation(key);
@@ -58,6 +68,7 @@ function load(category,id,settings = {},recordNavigation = false) {
   placing = false;
   lastPhase = -1;
   $('tactic-picker').value = key;
+  $('position').max = 100*(preset.phases.length-1);
   $('title').textContent = preset.title;
   $('description').textContent = preset.description;
   $('shape-tag').textContent = preset.shape.replaceAll('-','–');
@@ -104,7 +115,7 @@ function load(category,id,settings = {},recordNavigation = false) {
         }
       });
       button.addEventListener('click',() => {
-        if (placing) return;
+        if (placing || analysis.isProbing()) return;
         selected = id;
         draw();
       });
@@ -120,6 +131,7 @@ function load(category,id,settings = {},recordNavigation = false) {
 
 function rebuild() {
   replay = buildReplay(preset, type === 'styles' ? key : '', pressure, width, edits);
+  analysis.rebuild(replay);
   for (const [id,value] of [['pressure',pressure],['width',width]]) {
     $(id+'-val').textContent = value+'%';
     $(id).setAttribute('aria-valuetext',value+'%');
@@ -142,8 +154,9 @@ function paintPath(route) {
   }
   context.setTransform(ratio,0,0,ratio,0,0);
   context.clearRect(0,0,w,h);
-  if ($('paths').getAttribute('aria-pressed') !== 'true') return;
   const point = ({x,y}) => [w*(.05+x*.009),h*(.06+y*.0088)];
+  analysis.paint(context,point,w,h);
+  if (route.action === 'restart' || $('paths').getAttribute('aria-pressed') !== 'true' || $('pitch-layer').value !== 'none' || analysis.isProbing()) return;
   const [x,y] = point(route.from);
   const [endX,endY] = point(route.end);
   const angle = Math.atan2(endY-y,endX-x);
@@ -190,6 +203,7 @@ function draw(at = position) {
   const ball = $('ball');
   place(ball,state.ball);
   ball.classList.toggle('at-feet',state[state.carrier[0]][Number(state.carrier.slice(2))] === state.ball);
+  analysis.render(state,at);
   paintPath(state.route);
   const phase = Math.floor(at);
   if (phase !== lastPhase) {
@@ -214,8 +228,8 @@ function draw(at = position) {
   setText(mover,placing ? 'Cancel' : 'Place player');
   pitch.classList.toggle('placing',placing);
   const selectedLabel = selected ? pieces.get(selected).getAttribute('aria-label') : '';
-  setText($('player-instructions'),placing ? 'Choose a spot on the pitch for '+selectedLabel.toLowerCase()+'.' :
-    selected ? selectedLabel+' selected.' : 'Drag a marker or choose a player.');
+  setText($('player-instructions'),analysis.isProbing() ? 'Choose a shot location on the pitch.' : placing ? 'Choose a spot on the pitch for '+selectedLabel.toLowerCase()+'.' :
+    analysis.shotSummary() || (selected ? selectedLabel+' selected.' : 'Drag a marker or choose a player.'));
   $('position').value = Math.round(at*100);
   $('position').setAttribute('aria-valuetext',(at*phaseDuration).toFixed(1)+' seconds');
   $('time').textContent = (at*phaseDuration).toFixed(1)+'s';
@@ -272,7 +286,7 @@ function changePlayer(id,x,y) {
 
 function startDrag(event,id,button) {
   if (event.button !== 0) return;
-  if (placing || drag) return;
+  if (placing || drag || analysis.isProbing()) return;
   stop();
   selected = id;
   drag = {id,pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,offset:edits[id] ?? [0,0]};
@@ -345,6 +359,7 @@ $('player-picker').addEventListener('change',event => {
   draw();
 });
 $('place-player').addEventListener('click',() => {
+  analysis.cancelProbe();
   if (placing) {
     placing = false;
   } else {
@@ -354,7 +369,12 @@ $('place-player').addEventListener('click',() => {
   draw();
 });
 pitch.addEventListener('click',event => {
-  if (!placing || event.detail === 0) return;
+  if (event.detail === 0) return;
+  if (analysis.probe(event)) {
+    event.stopPropagation();
+    return;
+  }
+  if (!placing) return;
   event.stopPropagation();
   placing = false;
   const bounds = pitch.getBoundingClientRect();
@@ -406,6 +426,12 @@ $('copy').addEventListener('click',async () => {
   } catch {
     $('share-url').select();
     $('copy-status').textContent = 'Setup link selected. Copy it using your browser.';
+  }
+});
+window.addEventListener('keydown',event => {
+  if (event.key === 'Escape' && analysis.isProbing()) {
+    analysis.cancelProbe();
+    draw();
   }
 });
 window.addEventListener('popstate',() => load(...initialSettings()));

@@ -32,10 +32,11 @@
     <section class="intro" aria-labelledby="title">
       <div class="intro-head"><h1 id="title">Gegenpressing</h1><span class="shape-tag" id="shape-tag">4–3–3</span></div>
       <p id="description"></p>
+      <a href="#analysis" class="analysis-jump">Match analysis</a>
     </section>
     <div class="lab">
-      <section class="board card" aria-label="Tactical board">
-        <div class="board-top"><h2 class="board-title">Tactical board</h2><div class="layers"><button type="button" id="paths" class="layer" aria-pressed="true">Paths</button><button type="button" id="zones" class="layer" aria-pressed="false">Zones</button></div></div>
+      <section class="board card" id="board" tabindex="-1" aria-label="Tactical board">
+        <div class="board-top"><h2 class="board-title">Tactical board</h2><div class="layers"><label class="sr-only" for="pitch-layer">Analysis overlay</label><select id="pitch-layer"><option value="none">Overlay</option><option value="shots">Shot map</option><option value="passes">Pass map</option><option value="threat">Threat zones</option><option value="pressure">Pressure map</option></select><button type="button" id="paths" class="layer" aria-pressed="true">Paths</button><button type="button" id="zones" class="layer" aria-pressed="false">Zones</button></div></div>
         <div class="pitch-inset">
           <div class="pitch" id="pitch" role="group" aria-label="Football pitch" aria-describedby="player-instructions">
             <div class="field" aria-hidden="true"><div class="halfway"></div><div class="center-circle"></div><div class="center-spot"></div><div class="penalty left"><i></i><b></b></div><div class="penalty right"><i></i><b></b></div><div class="goal left"></div><div class="goal right"></div></div>
@@ -86,7 +87,45 @@
         <div><h3 title="Opponent distance to the ball in the model. A low number indicates close pressure.">Nearest opponent</h3><strong id="nearest"></strong><p>Distance to the ball</p></div>
       </div>
     </section>
-    <p class="model-note">PitchLab uses scripted teaching scenarios and a simplified pressure model.</p>
+    <section id="analysis" class="card analysis" aria-labelledby="analysis-title">
+      <div class="analysis-header">
+        <div><h2 id="analysis-title">Match analysis</h2><p id="analysis-sample">Simulated replay</p></div>
+        <label class="analysis-scope">Sample <select id="analysis-scope"><option value="full">Full replay</option><option value="cursor">Up to cursor</option></select></label>
+      </div>
+      <div class="key-metrics" id="key-metrics"></div>
+      <div class="analysis-nav" role="group" aria-label="Analysis view">
+        <button class="layer" type="button" data-analysis="metrics" aria-pressed="true">Metrics</button>
+        <button class="layer" type="button" data-analysis="events" aria-pressed="false">Event log</button>
+        <button class="layer" type="button" data-analysis="shot" aria-pressed="false">Shot lab</button>
+      </div>
+      <div id="analysis-metrics" class="analysis-body">
+        <div class="metric-groups" id="metric-groups"></div>
+        <details class="methodology">
+          <summary>How PitchLab calculates the numbers</summary>
+          <p>Each value comes from the simulated replay. The xG, xA, xPass and xT estimates are teaching models with hand-set coefficients. A dash means the replay has no usable denominator. A short clip can produce 0% or 100% from a single event.</p>
+          <p>xA estimates assist likelihood from the completed pass. xG assisted credits the shot’s xG to the pass that directly set it up. PPDA here counts simulated interceptions and regains in the pressing zone. The replay models no shot outcomes, tackles or fouls.</p>
+          <p>Definitions and model inspiration <a href="https://theanalyst.com/articles/what-are-expected-assists-xa">Opta xA</a>, <a href="https://blogarchive.statsbomb.com/articles/soccer/understanding-statsbomb-radars/">StatsBomb xG and xG assisted</a>, <a href="https://blogarchive.statsbomb.com/uploads/2022/05/StatsBomb-Bundesliga-Report-1.pdf#page=4">StatsBomb PPDA</a>, <a href="https://karun.in/blog/expected-threat">Karun Singh’s xT</a>.</p>
+        </details>
+      </div>
+      <div id="analysis-events" class="analysis-body" hidden>
+        <label class="analysis-scope">Filter events <select id="event-filter"><option value="all">All events</option><option value="chance">Shots and shot assists</option><option value="pass">Passes and carries</option><option value="defence">Pressures and regains</option></select></label>
+        <ol id="event-list" class="event-list"></ol>
+        <p id="event-empty" hidden>No events match this view. Try a different filter or scrub forward.</p>
+      </div>
+      <div id="analysis-shot" class="analysis-body" hidden>
+        <p class="shot-help">Change the distance, angle, or body part to see how chance quality moves. The replay’s defenders stay in place.</p>
+        <div class="shot-tools">
+          <label>Attacking team<select id="shot-team"><option value="h">Your team</option><option value="o">Opponent</option></select></label>
+          <label>Shot type<select id="shot-type"><option value="foot">Foot</option><option value="header">Header</option></select></label>
+          <button id="shot-place" class="button play" type="button">Place shot on pitch</button>
+        </div>
+        <div class="shot-controls">
+          <label for="shot-depth">Distance from goal line <span id="shot-depth-value"></span></label><input id="shot-depth" type="range" min="2" max="60" step="1" value="18">
+          <label for="shot-lateral">Lateral offset <span id="shot-lateral-value"></span></label><input id="shot-lateral" type="range" min="-33" max="33" step="1" value="0">
+        </div>
+        <div id="shot-readout" class="shot-readout" aria-live="polite"></div>
+      </div>
+    </section>
   </main>
 </div>
 <dialog id="share-dialog"><form method="dialog"><h2>Share your setup</h2><p>Open this link to load the current tactic, match conditions, and player edits.</p><label class="sr-only" for="share-url">Setup link</label><input id="share-url" type="url" name="setup-url" autocomplete="off" spellcheck="false" readonly>

@@ -1,0 +1,12 @@
+{
+  "name": "pitchlab",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "preview": "python3 -m http.server 8765 --bind 127.0.0.1 --directory dist",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
