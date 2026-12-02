@@ -5,9 +5,11 @@ const pitch = $('pitch');
 const canvas = $('ink');
 const context = canvas.getContext('2d');
 const phaseDuration = 2.4;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
 let type, key, preset, replay, pressure, width, position, edits, playing = false;
-let animation, previousTime, lastPhase = -1, drag, selected;
+let animation, previousTime, lastPhase = -1, drag, selected, fieldSize;
+let placing = false;
 const pieces = new Map();
 
 function makeButton(label,handler) {
@@ -20,8 +22,12 @@ function makeButton(label,handler) {
 
 function populateLibrary() {
   for (const [category, entries] of [['styles',styles],['formations',formations]]) {
+    const optionGroup = document.createElement('optgroup');
+    optionGroup.label = category === 'styles' ? 'Playing styles' : 'Formations';
     for (const [id,entry] of Object.entries(entries)) {
-      const button = makeButton(entry.title ?? id.replaceAll('-','–'), () => load(category,id));
+      const label = entry.title ?? id.replaceAll('-','–');
+      optionGroup.append(new Option(label,id));
+      const button = makeButton(label, () => selectPreset(category,id));
       const icon = document.createElement('span');
       icon.className = 'library-icon';
       icon.setAttribute('aria-hidden','true');
@@ -31,10 +37,15 @@ function populateLibrary() {
       button.dataset.key = id;
       $(category).append(button);
     }
+    $('tactic-picker').append(optionGroup);
   }
 }
 
-function load(category,id,settings = {}) {
+function selectPreset(category,id) {
+  if (id !== key) load(category,id,{},true);
+}
+
+function load(category,id,settings = {},recordNavigation = false) {
   stop();
   type = category;
   key = id;
@@ -44,8 +55,9 @@ function load(category,id,settings = {}) {
   edits = settings.edits ?? {};
   position = 0;
   selected = undefined;
+  placing = false;
   lastPhase = -1;
-  $('category').textContent = type === 'styles' ? 'PLAYING STYLE' : 'FORMATION';
+  $('tactic-picker').value = key;
   $('title').textContent = preset.title;
   $('description').textContent = preset.description;
   $('shape-tag').textContent = preset.shape.replaceAll('-','–');
@@ -56,15 +68,24 @@ function load(category,id,settings = {}) {
   $('pressure').value = pressure;
   $('width').value = width;
   $('phase-tabs').replaceChildren(...preset.phases.map(([title],index) => {
-    const button = makeButton(String(index+1), () => seek(index));
-    button.title = title;
-    button.setAttribute('aria-label',title);
-    return button;
+    const item = document.createElement('li');
+    const button = makeButton(title, () => seek(index));
+    const number = document.createElement('span');
+    number.className = 'phase-index';
+    number.setAttribute('aria-hidden','true');
+    number.textContent = index+1;
+    button.prepend(number);
+    item.append(button);
+    return item;
   }));
   rebuild();
   $('pieces').replaceChildren();
   pieces.clear();
+  const picker = $('player-picker');
+  picker.replaceChildren(new Option('Choose player',''));
   for (const team of ['h','o']) {
+    const group = document.createElement('optgroup');
+    group.label = team === 'h' ? 'Your team' : 'Opponent';
     replay.steps[0][team].forEach((spot,index) => {
       const id = team+':'+index;
       const button = document.createElement('button');
@@ -72,24 +93,37 @@ function load(category,id,settings = {}) {
       button.className = 'piece '+(team === 'h' ? 'home' : 'away');
       button.textContent = String(index+1);
       button.title = spot.role;
+      group.append(new Option((index+1)+' · '+spot.role,id));
       button.setAttribute('aria-label',(team === 'h' ? 'Your' : 'Opponent')+' '+spot.role+' '+(index+1));
       button.addEventListener('pointerdown',event => startDrag(event,id,button));
       button.addEventListener('pointermove',moveDrag);
-      button.addEventListener('lostpointercapture',() => {drag = undefined;syncUrl();});
-      button.addEventListener('focus',() => {selected = id;draw();});
+      button.addEventListener('lostpointercapture',event => {
+        if (drag?.pointerId === event.pointerId) {
+          drag = undefined;
+          syncUrl();
+        }
+      });
+      button.addEventListener('click',() => {
+        if (placing) return;
+        selected = id;
+        draw();
+      });
       button.addEventListener('keydown',event => keyboardMove(event,id));
       pieces.set(id,button);
       $('pieces').append(button);
     });
+    picker.append(group);
   }
   draw();
-  syncUrl();
+  syncUrl(recordNavigation);
 }
 
 function rebuild() {
   replay = buildReplay(preset, type === 'styles' ? key : '', pressure, width, edits);
-  $('pressure-val').textContent = pressure+'%';
-  $('width-val').textContent = width+'%';
+  for (const [id,value] of [['pressure',pressure],['width',width]]) {
+    $(id+'-val').textContent = value+'%';
+    $(id).setAttribute('aria-valuetext',value+'%');
+  }
 }
 
 function place(element,spot) {
@@ -98,7 +132,8 @@ function place(element,spot) {
 }
 
 function paintPath(route) {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!fieldSize) return;
+  const {width:w,height:h} = fieldSize;
   const ratio = Math.min(window.devicePixelRatio || 1,2);
   const pixelWidth = Math.round(w*ratio), pixelHeight = Math.round(h*ratio);
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -140,35 +175,55 @@ const feedback = {
   regained:'Your team regained the ball with a close presser and nearby support.'
 };
 
-function draw() {
+function setText(element,text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function draw(at = position) {
   if (!replay) return;
-  const state = stateAt(replay,position);
+  const state = stateAt(replay,at);
   for (const [id,button] of pieces) {
     place(button,state[id[0]][Number(id.slice(2))]);
     button.classList.toggle('selected',selected === id);
+    button.setAttribute('aria-pressed',String(selected === id));
   }
-  place($('ball'),state.ball);
+  const ball = $('ball');
+  place(ball,state.ball);
+  ball.classList.toggle('at-feet',state[state.carrier[0]][Number(state.carrier.slice(2))] === state.ball);
   paintPath(state.route);
-  const phase = Math.floor(position);
+  const phase = Math.floor(at);
   if (phase !== lastPhase) {
-    const [title,note] = preset.phases[phase];
-    $('phase-number').textContent = 'PHASE '+(phase+1)+' / '+preset.phases.length;
-    $('phase-title').textContent = title;
-    $('phase-note').textContent = note;
-    Array.from($('phase-tabs').children).forEach((button,index) => button.setAttribute('aria-current',String(index === phase)));
+    $('phase-note').textContent = preset.phases[phase][1];
+    Array.from($('phase-tabs').querySelectorAll('button')).forEach((button,index) => {
+      if (index === phase) button.setAttribute('aria-current','step');
+      else button.removeAttribute('aria-current');
+    });
     lastPhase = phase;
   }
-  $('possession').textContent = state.carrier[0] === 'h' ? 'Your team' : 'Opponent';
-  $('possession-note').textContent = feedback[state.result] ?? 'Current ball carrier';
+  const currentTeam = state.carrier[0] === 'h' ? 'Your team' : 'Opponent';
+  setText($('possession'),currentTeam);
+  setText($('possession-note'),feedback[state.result] ?? 'Current ball carrier');
+  setText($('replay-status'),preset.phases[phase][0]+'. '+currentTeam+' has possession. '+(feedback[state.result] ?? ''));
   $('spread').textContent = state.spread.toFixed(1)+' m';
   $('nearest').textContent = state.nearest.toFixed(1)+' m';
-  $('position').value = Math.round(position*100);
-  $('position').setAttribute('aria-valuetext',(position*phaseDuration).toFixed(1)+' seconds');
-  $('time').textContent = (position*phaseDuration).toFixed(1)+'s';
+  const picker = $('player-picker');
+  if (picker.value !== (selected ?? '')) picker.value = selected ?? '';
+  const mover = $('place-player');
+  mover.hidden = !selected;
+  mover.setAttribute('aria-pressed',String(placing));
+  setText(mover,placing ? 'Cancel' : 'Place player');
+  pitch.classList.toggle('placing',placing);
+  const selectedLabel = selected ? pieces.get(selected).getAttribute('aria-label') : '';
+  setText($('player-instructions'),placing ? 'Choose a spot on the pitch for '+selectedLabel.toLowerCase()+'.' :
+    selected ? selectedLabel+' selected.' : 'Drag a marker or choose a player.');
+  $('position').value = Math.round(at*100);
+  $('position').setAttribute('aria-valuetext',(at*phaseDuration).toFixed(1)+' seconds');
+  $('time').textContent = (at*phaseDuration).toFixed(1)+'s';
 }
 
 function seek(value) {
   stop();
+  placing = false;
   position = clamp(value,0,preset.phases.length-1);
   draw();
 }
@@ -190,7 +245,8 @@ function frame(time) {
     position = Math.min(preset.phases.length-1,position+(time-previousTime)*Number($('speed').value)/(phaseDuration*1000));
   }
   previousTime = time;
-  draw();
+  const visiblePosition = reducedMotion.matches ? Math.floor(position) : position;
+  if (!reducedMotion.matches || visiblePosition !== lastPhase) draw(visiblePosition);
   if (position >= preset.phases.length-1) stop();
   else animation = requestAnimationFrame(frame);
 }
@@ -201,6 +257,7 @@ function togglePlayback() {
     return;
   }
   if (position >= preset.phases.length-1) position = 0;
+  placing = false;
   playing = true;
   previousTime = undefined;
   renderPlayButton();
@@ -215,15 +272,16 @@ function changePlayer(id,x,y) {
 
 function startDrag(event,id,button) {
   if (event.button !== 0) return;
+  if (placing || drag) return;
   stop();
   selected = id;
-  drag = {id,startX:event.clientX,startY:event.clientY,offset:edits[id] ?? [0,0]};
+  drag = {id,pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,offset:edits[id] ?? [0,0]};
   button.setPointerCapture(event.pointerId);
   draw();
 }
 
 function moveDrag(event) {
-  if (!drag) return;
+  if (!drag || drag.pointerId !== event.pointerId) return;
   const [x,y] = drag.offset;
   changePlayer(drag.id,x+(event.clientX-drag.startX)/(pitch.clientWidth*.009),y+(event.clientY-drag.startY)/(pitch.clientHeight*.0088));
 }
@@ -233,12 +291,14 @@ function keyboardMove(event,id) {
   if (!delta) return;
   event.preventDefault();
   stop();
+  placing = false;
+  selected = id;
   const [x,y] = edits[id] ?? [0,0];
   changePlayer(id,x+delta[0],y+delta[1]);
   syncUrl();
 }
 
-function syncUrl() {
+function syncUrl(recordNavigation = false) {
   const url = new URL(location.href);
   url.searchParams.set('example',key);
   for (const [name,value] of [['pressure',pressure],['width',width]]) {
@@ -247,7 +307,9 @@ function syncUrl() {
   }
   if (Object.keys(edits).length) url.searchParams.set('players',JSON.stringify(edits));
   else url.searchParams.delete('players');
-  if (url.href !== location.href) history.replaceState(null,'',url);
+  if (url.href === location.href) return;
+  if (recordNavigation === true) history.pushState(null,'',url);
+  else history.replaceState(null,'',url);
 }
 
 function initialSettings() {
@@ -272,6 +334,40 @@ function initialSettings() {
   return ['styles',Object.hasOwn(styles,id) ? id : 'gegenpress',settings];
 }
 
+$('tactic-picker').addEventListener('change',event => {
+  const id = event.target.value;
+  selectPreset(Object.hasOwn(styles,id) ? 'styles' : 'formations',id);
+});
+$('player-picker').addEventListener('change',event => {
+  stop();
+  selected = event.target.value || undefined;
+  placing = false;
+  draw();
+});
+$('place-player').addEventListener('click',() => {
+  if (placing) {
+    placing = false;
+  } else {
+    seek(0);
+    placing = true;
+  }
+  draw();
+});
+pitch.addEventListener('click',event => {
+  if (!placing || event.detail === 0) return;
+  event.stopPropagation();
+  placing = false;
+  const bounds = pitch.getBoundingClientRect();
+  const originEdits = {...edits};
+  delete originEdits[selected];
+  const origin = buildReplay(preset,type === 'styles' ? key : '',pressure,width,originEdits).steps[0];
+  const spot = origin[selected[0]][Number(selected.slice(2))];
+  const x = ((event.clientX-bounds.left)/bounds.width-.05)/.009;
+  const y = ((event.clientY-bounds.top)/bounds.height-.06)/.0088;
+  changePlayer(selected,x-spot.x,y-spot.y);
+  syncUrl();
+  $('place-player').focus();
+},true);
 for (const id of ['paths','zones']) {
   $(id).addEventListener('click', () => {
     const active = $(id).getAttribute('aria-pressed') === 'true';
@@ -299,17 +395,20 @@ $('share').addEventListener('click',() => {
   syncUrl();
   $('share-url').value = location.href;
   $('copy').textContent = 'Copy link';
+  $('copy-status').textContent = '';
   $('share-dialog').showModal();
 });
 $('copy').addEventListener('click',async () => {
   try {
     await navigator.clipboard.writeText($('share-url').value);
     $('copy').textContent = 'Copied';
+    $('copy-status').textContent = 'Setup link copied.';
   } catch {
     $('share-url').select();
-    $('copy').textContent = 'Link selected';
+    $('copy-status').textContent = 'Setup link selected. Copy it using your browser.';
   }
 });
-new ResizeObserver(draw).observe(pitch);
+window.addEventListener('popstate',() => load(...initialSettings()));
+new ResizeObserver(([entry]) => {fieldSize = entry.contentRect;draw();}).observe(pitch);
 populateLibrary();
 load(...initialSettings());
