@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An interactive football tactics lab. Move players, replay tactical sequences, and test your shape against pressure.">
+<title>PitchLab — Football Tactics Simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%231b362a'/%3E%3Ctext x='24' y='33' text-anchor='middle' font-size='28' fill='%23dbf777'%3EP%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="masthead">
+  <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"><i></i></span><span>PitchLab<span class="brand-period">.</span></span></a>
+  <span class="mast-label">FOOTBALL TACTICS LAB</span>
+  <button id="share" class="button share" type="button"><span aria-hidden="true">↗</span> Share setup</button>
+</header>
+<div class="workspace">
+  <aside class="sidebar" aria-label="Tactical library">
+    <div class="library-heading">Tactical library</div>
+    <div class="library-group"><h2>PLAYING STYLES</h2><nav id="styles" aria-label="Playing styles"></nav></div>
+    <div class="library-group"><h2>FORMATIONS</h2><nav id="formations" aria-label="Formations"></nav></div>
+    <div class="library-note"><span aria-hidden="true">⌑</span><div><strong>Make it yours</strong><p>Drag any player on the pitch to test a different starting position.</p></div></div>
+  </aside>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div class="eyebrow" id="category">PLAYING STYLE</div>
+      <div class="intro-head"><h1 id="title">Gegenpressing</h1><span class="shape-tag" id="shape-tag">4–3–3</span></div>
+      <p id="description"></p>
+    </section>
+    <div class="lab">
+      <section class="board card" aria-label="Tactical board">
+        <div class="board-top"><div class="board-title"><span class="board-icon" aria-hidden="true">▦</span> Tactical board</div><div class="layers"><button type="button" id="paths" class="layer" aria-pressed="true">Paths</button><button type="button" id="zones" class="layer" aria-pressed="false">Zones</button></div></div>
+        <div class="pitch-inset">
+          <div class="pitch" id="pitch" role="group" aria-label="Football pitch. Drag players or use arrow keys on a focused player.">
+            <div class="field" aria-hidden="true"><div class="halfway"></div><div class="center-circle"></div><div class="center-spot"></div><div class="penalty left"><i></i><b></b></div><div class="penalty right"><i></i><b></b></div><div class="goal left"></div><div class="goal right"></div></div>
+            <div class="zone-grid" id="zone-grid" hidden aria-hidden="true"><span>DEFENSIVE THIRD</span><span>MIDDLE THIRD</span><span>FINAL THIRD</span></div>
+            <canvas id="ink" aria-hidden="true"></canvas>
+            <div id="pieces"></div><div id="ball" class="ball" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="legend"><span><i class="dot home"></i> Your team</span><span><i class="dot away"></i> Opponent</span><span><i class="dot ball-key"></i> Ball</span><span class="direction">Attack <b aria-hidden="true">→</b></span></div>
+        <div class="transport">
+          <button class="icon-button" id="reset" type="button" aria-label="Reset replay" title="Reset replay">↺</button>
+          <button class="icon-button" id="back" type="button" aria-label="Previous phase" title="Previous phase">‹</button>
+          <button class="button play" id="play" type="button"><span aria-hidden="true">▶</span> Play</button>
+          <button class="icon-button" id="next" type="button" aria-label="Next phase" title="Next phase">›</button>
+          <label class="sr-only" for="position">Replay position</label><input id="position" type="range" min="0" max="300" value="0">
+          <output id="time" for="position">0.0s</output>
+          <label class="sr-only" for="speed">Playback speed</label><select id="speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+        </div>
+      </section>
+      <aside class="inspector" aria-label="Experiment and play notes">
+        <section class="card scenario">
+          <h2>Match conditions</h2>
+          <div class="slider"><label for="pressure">Opponent pressure</label><output id="pressure-val" for="pressure">55%</output><input id="pressure" type="range" min="0" max="100" value="55"><div class="range-labels"><span>Passive</span><span>Aggressive</span></div></div>
+          <div class="slider"><label for="width">Team width</label><output id="width-val" for="width">60%</output><input id="width" type="range" min="0" max="100" value="60"><div class="range-labels"><span>Narrow</span><span>Wide</span></div></div>
+          <button id="restore" class="quiet-button" type="button">Restore preset</button>
+        </section>
+        <section class="card phase-card">
+          <div class="phase-kicker"><span></span><span id="phase-number"></span></div>
+          <h2 id="phase-title"></h2><p id="phase-note"></p>
+          <div class="phase-tabs" id="phase-tabs" aria-label="Replay phases"></div>
+        </section>
+      </aside>
+    </div>
+    <section class="readout card" aria-labelledby="readout-title">
+      <div class="readout-header"><h2 id="readout-title">Tactical readout</h2><span>FROM THIS REPLAY</span></div>
+      <div class="metrics">
+        <div><h3>Possession</h3><strong id="possession"></strong><p id="possession-note"></p></div>
+        <div><h3 title="Distance between your nearest and furthest outfield players from the touchline.">Team spread</h3><strong id="spread"></strong><p>Touchline to touchline</p></div>
+        <div><h3 title="Opponent distance to the ball in the model. A low number indicates close pressure.">Nearest opponent</h3><strong id="nearest"></strong><p>Distance to the ball</p></div>
+      </div>
+    </section>
+    <p class="model-note">PitchLab uses scripted teaching scenarios and a simplified pressure model.</p>
+  </main>
+</div>
+<dialog id="share-dialog"><form method="dialog"><h2>Share your setup</h2><p>Open this link to load the current tactic, match conditions, and player edits.</p><label class="sr-only" for="share-url">Setup link</label><input id="share-url" readonly><div><button class="button" value="close">Close</button><button type="button" class="button play" id="copy">Copy link</button></div></form></dialog>
+</body>
+</html>
