@@ -1,4 +1,4 @@
-import { measureShape, replayEvents, shotModel, summarize, zoneThreat } from './analytics.mjs';
+import { measureShape, replayEvents, shotModel, summarize, zoneThreat } from './analytics.mts';
 
 const $ = id => document.getElementById(id);
 const percent = (value,total) => total > 0 ? (100*value/total).toFixed(0)+'%' : '—';
@@ -80,26 +80,27 @@ function textIfChanged(element,value) {
   if (element.textContent !== value) element.textContent = value;
 }
 
-export function createAnalysis({frameAt,seek,draw,showBoard,stop}) {
+export function createAnalysis({frameAt,seek,draw,showBoard,stop,scenario}) {
   let replay, events = [], selectedId, view = 'metrics', at = 0, probeArmed = false, currentFrame;
-  let shot, listSignature, aggregateAt, totals;
+  let shot, listSignature, aggregateAt, totals, baseline;
   const metricCells = [];
   const headlineCells = [];
 
   for (const [name,abbr,format] of keyMetrics) {
     const card = node('article','key-metric');
     const title = node('h3',null,name);
-    if (abbr) title.append(node('span','metric-abbr',abbr));
+    if (abbr) title.append(' ',node('span','metric-abbr',abbr));
     const values = node('div','score-pair');
     const home = node('span','home-score');
     const away = node('span','away-score');
     const hValue = node('strong'), oValue = node('strong');
-    home.append(node('span',null,'Your team'),hValue);
-    away.append(node('span',null,'Opponent'),oValue);
+    const hDelta = node('span','score-delta'), oDelta = node('span','score-delta');
+    home.append(node('span',null,'Your team'),hValue,hDelta);
+    away.append(node('span',null,'Opponent'),oValue,oDelta);
     values.append(home,away);
     card.append(title,values);
     $('key-metrics').append(card);
-    headlineCells.push([format,hValue,oValue]);
+    headlineCells.push([format,hValue,oValue,hDelta,oDelta]);
   }
   for (const [title,metrics] of groups) {
     const table = node('table','metric-table');
@@ -180,6 +181,28 @@ export function createAnalysis({frameAt,seek,draw,showBoard,stop}) {
     textIfChanged($('shot-readout'),decimal(shot.xg)+' xG · '+distance(shot.distance)+' to goal · '+shot.angle.toFixed(0)+'° opening · '+shot.blockers+' in the shot cone');
   }
 
+  function compareValue(current,reference) {
+    if (!baseline || current === '—' || reference === '—') return '';
+    const isShare = current.endsWith('%');
+    const delta = parseFloat(current)-parseFloat(reference);
+    const digits = isShare ? 0 : 2;
+    const sign = delta > 0 ? '+' : delta < 0 ? '−' : '';
+    return sign+Math.abs(delta).toFixed(digits)+(isShare ? ' pp' : '');
+  }
+
+  function updateBaseline() {
+    $('pin-baseline').textContent = baseline ? 'Clear baseline' : 'Pin baseline';
+    $('pin-baseline').setAttribute('aria-pressed',String(!!baseline));
+    $('baseline-note').hidden = !baseline;
+    textIfChanged($('baseline-note'),baseline ? 'Compared with '+baseline.title+' · '+baseline.sample : '');
+    for (const [format,home,away,hDelta,oDelta] of headlineCells) {
+      textIfChanged(hDelta,baseline ? compareValue(home.textContent,format(baseline.totals.h,baseline.totals.o)) : '');
+      textIfChanged(oDelta,baseline ? compareValue(away.textContent,format(baseline.totals.o,baseline.totals.h)) : '');
+      hDelta.hidden = !hDelta.textContent;
+      oDelta.hidden = !oDelta.textContent;
+    }
+  }
+
   function render(frame,position) {
     currentFrame = frame;
     at = position;
@@ -193,6 +216,7 @@ export function createAnalysis({frameAt,seek,draw,showBoard,stop}) {
         textIfChanged(home,format(totals.h,totals.o));
         textIfChanged(away,format(totals.o,totals.h));
       }
+      updateBaseline();
     }
     if (view === 'metrics') {
       const homeShape = measureShape(frame,'h'), awayShape = measureShape(frame,'o');
@@ -293,6 +317,10 @@ export function createAnalysis({frameAt,seek,draw,showBoard,stop}) {
   });
   for (const id of ['analysis-scope','event-filter','pitch-layer','shot-team','shot-type']) $(id).addEventListener('change',() => draw());
   for (const id of ['shot-depth','shot-lateral']) $(id).addEventListener('input',() => draw());
+  $('pin-baseline').addEventListener('click',() => {
+    baseline = baseline ? undefined : {totals,title:scenario(),sample:$('analysis-sample').textContent};
+    updateBaseline();
+  });
   $('shot-place').addEventListener('click',() => {
     stop();
     probeArmed = true;

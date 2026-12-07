@@ -1,8 +1,8 @@
-import type { PlayerId, Point, Team } from './analytics.mjs';
+import type { PlayerId, Point, Team } from './analytics.mts';
 
 type Row = [number,string];
 type Formation = { rows: Row[]; description: string; note: string };
-type Player = Point & { role: string };
+type Player = Point & { role: string; name?: string };
 type Lineup = Record<Team,Player[]>;
 type Edits = Partial<Record<PlayerId,[number,number]>>;
 type Preset = {
@@ -26,6 +26,7 @@ type Route = {
   end: Point;
   cutoff: number;
   result: string;
+  ballTo?: Point;
 };
 export type Replay = { routes: Route[]; steps: Lineup[]; shotsAt?: number[] };
 const teamOf = (id: PlayerId): Team => id[0] === 'h' ? 'h' : 'o';
@@ -36,6 +37,11 @@ export const formations: Record<string, Formation> = {
     rows: [[23,'LB CB CB RB'],[47,'LCM DM RCM'],[71,'LW ST RW']],
     description: 'Two wide forwards stretch the back line while three midfielders create passing triangles.',
     note: 'The holding midfielder offers a route out when the wide forward is marked.'
+  },
+  '4-4-2': {
+    rows: [[23,'LB CB CB RB'],[44,'LM CM CM RM'],[72,'LS RS']],
+    description: 'Two banks of four support a pair of forwards.',
+    note: 'The forwards can split to cover passing lanes or combine on a direct ball.'
   },
   '4-4-1': {
     rows: [[21,'LB CB CB RB'],[42,'LM CM CM RM'],[66,'ST']],
@@ -173,6 +179,11 @@ function places(rows: Row[]): Player[] {
   })];
 }
 
+export function formationLineup(key: string, mirrored = false): Player[] {
+  const players = places(formations[key].rows);
+  return mirrored ? players.map(player => ({...player,x:100-player.x,y:100-player.y})) : players;
+}
+
 export function buildReplay(preset: Preset, style: string, pressure: number, width: number, edits: Edits = {}): Replay {
   if (style === 'duel') {
     const attack = buildReplay(styles.positional,'positional',pressure,width,edits);
@@ -306,7 +317,9 @@ export function stateAt(replay: Replay, position: number) {
     x:mix(route.from.x,route.end.x,Math.min(1,progress/route.cutoff)),
     y:mix(route.from.y,route.end.y,Math.min(1,progress/route.cutoff))
   };
-  if (route.action === 'restart' || route.holder === route.receiver || progress >= route.cutoff) {
+  const previousShot = replay.routes[leg-1]?.ballTo;
+  if (progress === 0 && previousShot) ball = previousShot;
+  else if (!route.ballTo && (route.action === 'restart' || route.holder === route.receiver || progress >= route.cutoff)) {
     const spots = carrier[0] === 'h' ? h : o;
     ball = spots[Number(carrier.slice(2))];
   }

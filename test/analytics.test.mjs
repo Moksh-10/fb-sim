@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { styles, formations, makeFormation, buildReplay, stateAt } from '../dist/tactics.mjs';
-import { replayEvents, summarize, shotModel, measureShape } from '../dist/analytics.mjs';
+import { styles, formations, makeFormation, buildReplay, stateAt } from '../src/tactics.mts';
+import { replayEvents, summarize, shotModel, measureShape } from '../src/analytics.mts';
 
 function simulate(id,preset,pressure = preset.pressure,width = preset.width) {
   const replay = buildReplay(preset,id,pressure,width);

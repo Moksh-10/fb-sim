@@ -1,4 +1,4 @@
-import type { Replay } from './tactics.mjs';
+import type { Replay } from './tactics.mts';
 
 export type Team = 'h' | 'o';
 export type PlayerId = `${Team}:${number}`;

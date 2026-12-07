@@ -2,11 +2,13 @@
   "name": "pitchlab",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "preview": "python3 -m http.server 8765 --bind 127.0.0.1 --directory dist",
-    "test": "npm run build && node --test"
+    "build": "tsc --noEmit && vite build src --outDir ../dist --emptyOutDir",
+    "preview": "vite preview src --outDir ../dist --host 127.0.0.1",
+    "test": "node --test",
+    "dev": "vite src --host 127.0.0.1 --strictPort"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
   }
 }
